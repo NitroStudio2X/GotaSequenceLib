@@ -6,6 +6,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
+using GotaSoundIO.IO;
 
 namespace GotaSequenceLib.Playback {
 
@@ -74,8 +75,14 @@ namespace GotaSequenceLib.Playback {
                 //BufferLength = _samplesPerBuffer * 64
             };
 
-            MMDeviceEnumerator MMdevEnum = new MMDeviceEnumerator();
-            Device = MMdevEnum.GetDevice(DeviceID);
+            try
+            {
+                MMDeviceEnumerator MMdevEnum = new MMDeviceEnumerator();
+                Device = MMdevEnum.GetDevice(DeviceID);
+            } catch (PlatformNotSupportedException e)
+            {
+                Console.WriteLine("Due to Cross-Platform Issues, we are re-writing this :(");
+            }
 
             Init(_buffer);
 
@@ -100,7 +107,8 @@ namespace GotaSequenceLib.Playback {
                 _out.Play();
             } else
             {
-                throw new Exception("Audio Device not loaded");
+                // throw new Exception("Audio Device not loaded, loading using WaveOut as test?");
+                _out = new WaveOut();
             }
         }
 
