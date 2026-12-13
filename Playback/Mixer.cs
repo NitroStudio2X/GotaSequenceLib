@@ -7,6 +7,7 @@ using System.Text;
 using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
 using GotaSoundIO.IO;
+using WaveOut = NAudio.Wave.WaveOut;
 
 namespace GotaSequenceLib.Playback {
 
@@ -97,7 +98,13 @@ namespace GotaSequenceLib.Playback {
             {
                 try
                 {
-                    _out = new WasapiOut(Device, AudioClientShareMode.Shared, true, 0);
+                    var builder = new WasapiPlayerBuilder();
+                    builder.WithDevice(Device);
+                    builder.WithSharedMode();
+                    builder.WithEventSync();
+                    builder.WithLatency(0);
+                    _out = builder.Build();
+                    // _out = new WasapiOut(Device, AudioClientShareMode.Shared, true, 0);
                 }
                 catch
                 {
