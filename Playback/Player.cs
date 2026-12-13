@@ -1040,7 +1040,7 @@ namespace GotaSequenceLib.Playback {
         /// Play the song.
         /// </summary>
         public void Play() {
-            if (_mixer != null && _mixer.Device.State == NAudio.CoreAudioApi.DeviceState.Active)
+            if (_mixer != null && _mixer.IsDeviceAvalible())
             {
                 AudioDeviceSet = true;
                 if (State == PlayerState.Playing || State == PlayerState.Paused || State == PlayerState.Stopped)

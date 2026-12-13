@@ -200,6 +200,23 @@ namespace GotaSequenceLib.Playback
             return nChan != null && track.Priority >= GetScore(nChan) ? nChan : null;
         }
 
+        public bool IsDeviceAvalible()
+        {
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                // Windows uses WASAPI
+                if(WasapiDevice.State == DeviceState.Active)
+                {
+                    return true;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         /// <summary>
         /// Tick a channel.
         /// </summary>
