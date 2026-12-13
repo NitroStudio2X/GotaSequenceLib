@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
 using GotaSoundIO.IO;
 using WaveOut = NAudio.Wave.WaveOut;
+using NAudio.Wave.Alsa;
 
 namespace GotaSequenceLib.Playback {
 
@@ -83,6 +84,7 @@ namespace GotaSequenceLib.Playback {
             } catch (PlatformNotSupportedException e)
             {
                 Console.WriteLine("Due to Cross-Platform Issues, we are re-writing this :(");
+                // Will add ALSA support here
             }
 
             Init(_buffer);

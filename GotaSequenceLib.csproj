@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="NAudio" Version="3.3.0" />
+    <PackageReference Include="NAudio.Alsa" Version="3.3.0" />
   </ItemGroup>
 </Project>
