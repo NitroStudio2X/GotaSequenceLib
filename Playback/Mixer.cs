@@ -98,15 +98,6 @@ namespace GotaSequenceLib.Playback
             {
                 throw new NotSupportedException("NitroStudio2X does not have any support for non-WASAPI or ALSA drivers");
             }
-            try
-            {
-                
-            }
-            catch (PlatformNotSupportedException e)
-            {
-                Console.WriteLine("Due to Cross-Platform Issues, we are re-writing this :(");
-                // Will add ALSA support here
-            }
 
             Init(_buffer);
 
