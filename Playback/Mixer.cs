@@ -2,6 +2,7 @@
 using NAudio.CoreAudioApi;
 using NAudio.Wave;
 using NAudio.Wave.Alsa;
+using Sanford.Multimedia;
 using System;
 using System.Runtime.InteropServices;
 using WaveOut = NAudio.Wave.WaveOut;
@@ -109,30 +110,39 @@ namespace GotaSequenceLib.Playback
         /// <param name="waveProvider"></param>
         protected void Init(IWaveProvider waveProvider)
         {
-            if (WasapiDevice != null)
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
             {
-                try
+                // Windows uses WASAPI
+                if (WasapiDevice != null)
                 {
-                    var builder = new WasapiPlayerBuilder();
-                    builder.WithDevice(WasapiDevice);
-                    builder.WithSharedMode();
-                    builder.WithEventSync();
-                    builder.WithLatency(0);
-                    _out = builder.Build();
-                    // _out = new WasapiOut(WasapiDevice, AudioClientShareMode.Shared, true, 0);
+                    try
+                    {
+                        var builder = new WasapiPlayerBuilder();
+                        builder.WithDevice(WasapiDevice);
+                        builder.WithSharedMode();
+                        builder.WithEventSync();
+                        builder.WithLatency(0);
+                        _out = builder.Build();
+                        // _out = new WasapiOut(WasapiDevice, AudioClientShareMode.Shared, true, 0);
+                    }
+                    catch
+                    {
+                        _out = new NullWavePlayer();
+                    }
+
                 }
-                catch
-                {
-                    _out = new NullWavePlayer();
-                }
-                _out.Init(waveProvider);
-                _out.Play();
+            }
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            {
+                // MacOS and Linux uses ALSA
+                _out = new AlsaOut(AlsaDevice.Name);
             }
             else
             {
-                // throw new Exception("Audio WasapiDevice not loaded, loading using WaveOut as test?");
-                _out = new WaveOut();
+                throw new NotSupportedException("NitroStudio2X does not have any support for non-WASAPI or ALSA drivers");
             }
+            _out.Init(waveProvider);
+            _out.Play();
         }
 
         /// <summary>
