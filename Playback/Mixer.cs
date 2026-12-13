@@ -1,21 +1,19 @@
 ﻿using GotaSoundIO.Sound.Playback;
-using NAudio.Wave;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
 using NAudio.CoreAudioApi;
-using GotaSoundIO.IO;
-using WaveOut = NAudio.Wave.WaveOut;
+using NAudio.Wave;
 using NAudio.Wave.Alsa;
+using System;
+using System.Runtime.InteropServices;
+using WaveOut = NAudio.Wave.WaveOut;
 
-namespace GotaSequenceLib.Playback {
+namespace GotaSequenceLib.Playback
+{
 
     /// <summary>
     /// Mixer.
     /// </summary>
-    public class Mixer : IDisposable {
+    public class Mixer : IDisposable
+    {
 
         //Private members.
         private readonly float _samplesReciprocal;
@@ -23,7 +21,7 @@ namespace GotaSequenceLib.Playback {
         private bool _isFading;
         private long _fadeMicroFramesLeft;
         private float _fadePos;
-        private float _fadeStepPerMicroframe;    
+        private float _fadeStepPerMicroframe;
 
         /// <summary>
         /// Channels.
@@ -36,9 +34,14 @@ namespace GotaSequenceLib.Playback {
         public bool[] Mutes = new bool[16];
 
         /// <summary>
-        /// Multimedia Device.
+        /// Multimedia Device (Windows Only).
         /// </summary>
-        public MMDevice Device;
+        public MMDevice WasapiDevice;
+
+        /// <summary>
+        /// Multimedia Device (Linux/MacOS Only).
+        /// </summary>
+        public AlsaDeviceInfo AlsaDevice;
 
         /// <summary>
         /// Volume.
@@ -58,7 +61,8 @@ namespace GotaSequenceLib.Playback {
         /// <summary>
         /// Create a new mixer.
         /// </summary>
-        public Mixer(string DeviceID) {
+        public Mixer(string DeviceID)
+        {
 
             // The sampling frequency of the mixer is 1.04876 MHz with an amplitude resolution of 24 bits, but the sampling frequency after mixing with PWM modulation is 32.768 kHz with an amplitude resolution of 10 bits.
             // - gbatek
@@ -68,20 +72,37 @@ namespace GotaSequenceLib.Playback {
             _samplesReciprocal = 1f / _samplesPerBuffer;
 
             Channels = new Channel[0x10];
-            for (byte i = 0; i < 0x10; i++) {
+            for (byte i = 0; i < 0x10; i++)
+            {
                 Channels[i] = new Channel(i);
             }
 
-            _buffer = new BufferedWaveProvider(new WaveFormat(sampleRate, 16, 2)) {
+            _buffer = new BufferedWaveProvider(new WaveFormat(sampleRate, 16, 2))
+            {
                 DiscardOnBufferOverflow = true//,
                 //BufferLength = _samplesPerBuffer * 64
             };
 
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            {
+                // Windows uses MMDevice and WASAPI
+                MMDeviceEnumerator MMdevEnum = new MMDeviceEnumerator();
+                WasapiDevice = MMdevEnum.GetDevice(DeviceID);
+            }
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            {
+                // MacOS and Linux uses ALSA
+                var DeviceList = AlsaDeviceEnumerator.GetPlaybackDevices();
+                AlsaDevice = DeviceList[int.Parse(DeviceID)];
+            } else
+            {
+                throw new NotSupportedException("NitroStudio2X does not have any support for non-WASAPI or ALSA drivers");
+            }
             try
             {
-                MMDeviceEnumerator MMdevEnum = new MMDeviceEnumerator();
-                Device = MMdevEnum.GetDevice(DeviceID);
-            } catch (PlatformNotSupportedException e)
+                
+            }
+            catch (PlatformNotSupportedException e)
             {
                 Console.WriteLine("Due to Cross-Platform Issues, we are re-writing this :(");
                 // Will add ALSA support here
@@ -95,18 +116,19 @@ namespace GotaSequenceLib.Playback {
         /// Initialize the player.
         /// </summary>
         /// <param name="waveProvider"></param>
-        protected void Init(IWaveProvider waveProvider) {
-            if (Device != null)
+        protected void Init(IWaveProvider waveProvider)
+        {
+            if (WasapiDevice != null)
             {
                 try
                 {
                     var builder = new WasapiPlayerBuilder();
-                    builder.WithDevice(Device);
+                    builder.WithDevice(WasapiDevice);
                     builder.WithSharedMode();
                     builder.WithEventSync();
                     builder.WithLatency(0);
                     _out = builder.Build();
-                    // _out = new WasapiOut(Device, AudioClientShareMode.Shared, true, 0);
+                    // _out = new WasapiOut(WasapiDevice, AudioClientShareMode.Shared, true, 0);
                 }
                 catch
                 {
@@ -114,9 +136,10 @@ namespace GotaSequenceLib.Playback {
                 }
                 _out.Init(waveProvider);
                 _out.Play();
-            } else
+            }
+            else
             {
-                // throw new Exception("Audio Device not loaded, loading using WaveOut as test?");
+                // throw new Exception("Audio WasapiDevice not loaded, loading using WaveOut as test?");
                 _out = new WaveOut();
             }
         }
@@ -124,7 +147,8 @@ namespace GotaSequenceLib.Playback {
         /// <summary>
         /// Dispose.
         /// </summary>
-        public void Dispose() {
+        public void Dispose()
+        {
             _out.Stop();
             _out.Dispose();
             CloseWaveWriter();
@@ -136,29 +160,38 @@ namespace GotaSequenceLib.Playback {
         /// <param name="type">Instrument type.</param>
         /// <param name="track">Track.</param>
         /// <returns>The allocated channel.</returns>
-        public Channel AllocateChannel(InstrumentType type, Track track) {
+        public Channel AllocateChannel(InstrumentType type, Track track)
+        {
             ushort allowedChannels;
-            switch (type) {
+            switch (type)
+            {
                 case InstrumentType.PCM: allowedChannels = 0b1111111111111111; break; // All channels (0-15)
                 case InstrumentType.PSG: allowedChannels = 0b0011111100000000; break; // Only 8 9 10 11 12 13
                 case InstrumentType.Noise: allowedChannels = 0b1100000000000000; break; // Only 14 15
                 default: return null;
             }
-            int GetScore(Channel c) {
+            int GetScore(Channel c)
+            {
                 // Free channels should be used before releasing channels which should be used before track priority
                 return c.Owner == null ? -2 : c.State == EnvelopeState.Release ? -1 : c.Owner.Priority;
             }
             Channel nChan = null;
-            for (int i = 0; i < 0x10; i++) {
-                if ((allowedChannels & (1 << i)) != 0) {
+            for (int i = 0; i < 0x10; i++)
+            {
+                if ((allowedChannels & (1 << i)) != 0)
+                {
                     Channel c = Channels[i];
-                    if (nChan != null) {
+                    if (nChan != null)
+                    {
                         int nScore = GetScore(nChan);
                         int cScore = GetScore(c);
-                        if (cScore <= nScore && (cScore < nScore || c.Volume <= nChan.Volume)) {
+                        if (cScore <= nScore && (cScore < nScore || c.Volume <= nChan.Volume))
+                        {
                             nChan = c;
                         }
-                    } else {
+                    }
+                    else
+                    {
                         nChan = c;
                     }
                 }
@@ -169,25 +202,35 @@ namespace GotaSequenceLib.Playback {
         /// <summary>
         /// Tick a channel.
         /// </summary>
-        public void ChannelTick() {
-            for (int i = 0; i < 0x10; i++) {
+        public void ChannelTick()
+        {
+            for (int i = 0; i < 0x10; i++)
+            {
                 Channel chan = Channels[i];
-                if (chan.Owner != null) {
+                if (chan.Owner != null)
+                {
                     chan.StepEnvelope();
-                    if (chan.NoteDuration == 0 && !chan.Owner.WaitingForNoteToFinishBeforeContinuingXD) {
+                    if (chan.NoteDuration == 0 && !chan.Owner.WaitingForNoteToFinishBeforeContinuingXD)
+                    {
                         chan.State = EnvelopeState.Release;
                     }
                     int vol = Utils.SustainTable[chan.NoteVelocity] + chan.Velocity + chan.Owner.GetVolume();
                     int pitch = ((chan.Key - chan.BaseKey) << 6) + chan.SweepMain() + chan.Owner.GetPitch(); // "<< 6" is "* 0x40"
-                    if (chan.State == EnvelopeState.Release && vol <= -92544) {
+                    if (chan.State == EnvelopeState.Release && vol <= -92544)
+                    {
                         chan.Stop();
-                    } else {
+                    }
+                    else
+                    {
                         chan.Volume = Utils.GetChannelVolume(vol);
                         chan.Timer = Utils.GetChannelTimer(chan.BaseTimer, pitch);
                         int p = chan.StartingPan + chan.Owner.GetPan();
-                        if (p < -0x40) {
+                        if (p < -0x40)
+                        {
                             p = -0x40;
-                        } else if (p > 0x3F) {
+                        }
+                        else if (p > 0x3F)
+                        {
                             p = 0x3F;
                         }
                         chan.Pan = (sbyte)p;
@@ -199,7 +242,8 @@ namespace GotaSequenceLib.Playback {
         /// <summary>
         /// Begin fade in.
         /// </summary>
-        public void BeginFadeIn() {
+        public void BeginFadeIn()
+        {
             _fadePos = 0f;
             _fadeMicroFramesLeft = (long)(10000 / 1000.0 * 192);
             _fadeStepPerMicroframe = 1f / _fadeMicroFramesLeft;
@@ -209,7 +253,8 @@ namespace GotaSequenceLib.Playback {
         /// <summary>
         /// Begin fade out.
         /// </summary>
-        public void BeginFadeOut() {
+        public void BeginFadeOut()
+        {
             _fadePos = 1f;
             _fadeMicroFramesLeft = (long)(10000 / 1000.0 * 192);
             _fadeStepPerMicroframe = -1f / _fadeMicroFramesLeft;
@@ -220,7 +265,8 @@ namespace GotaSequenceLib.Playback {
         /// If fading.
         /// </summary>
         /// <returns>If it is fading.</returns>
-        public bool IsFading() {
+        public bool IsFading()
+        {
             return _isFading;
         }
 
@@ -228,14 +274,16 @@ namespace GotaSequenceLib.Playback {
         /// If it is done fading.
         /// </summary>
         /// <returns>If it is done fading.</returns>
-        public bool IsFadeDone() {
+        public bool IsFadeDone()
+        {
             return _isFading && _fadeMicroFramesLeft == 0;
         }
 
         /// <summary>
         /// Reset fading.
         /// </summary>
-        public void ResetFade() {
+        public void ResetFade()
+        {
             _isFading = false;
             _fadeMicroFramesLeft = 0;
         }
@@ -249,25 +297,31 @@ namespace GotaSequenceLib.Playback {
         /// Create a wave writer.
         /// </summary>
         /// <param name="fileName">The file path to export the wave to.</param>
-        public void CreateWaveWriter(string fileName) {
+        public void CreateWaveWriter(string fileName)
+        {
             _waveWriter = new WaveFileWriter(fileName, _buffer.WaveFormat);
         }
 
         /// <summary>
         /// Close the wave writer.
         /// </summary>
-        public void CloseWaveWriter() {
+        public void CloseWaveWriter()
+        {
             _waveWriter?.Dispose();
         }
 
         /// <summary>
         /// Emulate a process instead of actually doing it.
         /// </summary>
-        public void EmulateProcess() {
-            for (int i = 0; i < _samplesPerBuffer; i++) {
-                for (int j = 0; j < 0x10; j++) {
+        public void EmulateProcess()
+        {
+            for (int i = 0; i < _samplesPerBuffer; i++)
+            {
+                for (int j = 0; j < 0x10; j++)
+                {
                     Channel chan = Channels[j];
-                    if (chan.Owner != null) {
+                    if (chan.Owner != null)
+                    {
                         chan.EmulateProcess();
                     }
                 }
@@ -279,16 +333,21 @@ namespace GotaSequenceLib.Playback {
         /// </summary>
         /// <param name="output">If the audio should be output.</param>
         /// <param name="recording">If the audio is being recorded.</param>
-        public void Process(bool output, bool recording) {
+        public void Process(bool output, bool recording)
+        {
             float masterStep;
             float masterLevel;
-            if (_isFading && _fadeMicroFramesLeft == 0) {
+            if (_isFading && _fadeMicroFramesLeft == 0)
+            {
                 masterStep = 0;
                 masterLevel = 0;
-            } else {
+            }
+            else
+            {
                 float fromMaster = Volume;
                 float toMaster = Volume;
-                if (_fadeMicroFramesLeft > 0) {
+                if (_fadeMicroFramesLeft > 0)
+                {
                     const float scale = 10f / 6f;
                     fromMaster *= (_fadePos < 0f) ? 0f : (float)Math.Pow(_fadePos, scale);
                     _fadePos += _fadeStepPerMicroframe;
@@ -299,43 +358,55 @@ namespace GotaSequenceLib.Playback {
                 masterLevel = fromMaster;
             }
             byte[] b = new byte[4];
-            for (int i = 0; i < _samplesPerBuffer; i++) {
+            for (int i = 0; i < _samplesPerBuffer; i++)
+            {
                 int left = 0,
                     right = 0;
-                for (int j = 0; j < 0x10; j++) {
+                for (int j = 0; j < 0x10; j++)
+                {
                     Channel chan = Channels[j];
-                    if (chan.Owner != null) {
+                    if (chan.Owner != null)
+                    {
                         bool muted = Mutes[chan.Owner.Index]; // Get mute first because chan.Process() can call chan.Stop() which sets chan.Owner to null
                         chan.Process(out short channelLeft, out short channelRight);
-                        if (!muted) {
+                        if (!muted)
+                        {
                             left += channelLeft;
                             right += channelRight;
                         }
                     }
                 }
                 float f = left * masterLevel;
-                if (f < short.MinValue) {
+                if (f < short.MinValue)
+                {
                     f = short.MinValue;
-                } else if (f > short.MaxValue) {
+                }
+                else if (f > short.MaxValue)
+                {
                     f = short.MaxValue;
                 }
                 left = (int)f;
                 b[0] = (byte)left;
                 b[1] = (byte)(left >> 8);
                 f = right * masterLevel;
-                if (f < short.MinValue) {
+                if (f < short.MinValue)
+                {
                     f = short.MinValue;
-                } else if (f > short.MaxValue) {
+                }
+                else if (f > short.MaxValue)
+                {
                     f = short.MaxValue;
                 }
                 right = (int)f;
                 b[2] = (byte)right;
                 b[3] = (byte)(right >> 8);
                 masterLevel += masterStep;
-                if (output) {
+                if (output)
+                {
                     _buffer.AddSamples(b, 0, 4);
                 }
-                if (recording) {
+                if (recording)
+                {
                     _waveWriter.Write(b, 0, 4);
                 }
             }
