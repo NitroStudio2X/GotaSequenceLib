@@ -62,7 +62,7 @@ namespace GotaSequenceLib.Playback
         /// <summary>
         /// Create a new mixer.
         /// </summary>
-        public Mixer(string DeviceID)
+        public Mixer(string deviceID)
         {
 
             // The sampling frequency of the mixer is 1.04876 MHz with an amplitude resolution of 24 bits, but the sampling frequency after mixing with PWM modulation is 32.768 kHz with an amplitude resolution of 10 bits.
@@ -88,14 +88,29 @@ namespace GotaSequenceLib.Playback
             {
                 // Windows uses MMDevice and WASAPI
                 MMDeviceEnumerator MMdevEnum = new MMDeviceEnumerator();
-                WasapiDevice = MMdevEnum.GetDevice(DeviceID);
+                WasapiDevice = MMdevEnum.GetDevice(deviceID);
             }
             else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
             {
-                // MacOS and Linux uses ALSA
-                var DeviceList = AlsaDeviceEnumerator.GetPlaybackDevices();
-                AlsaDevice = DeviceList[int.Parse(DeviceID)];
-            } else
+                // Linux uses ALSA
+                // NOTE: Only Linux uses ALSA, it stands for "Advanced Linux Sound Architecture"
+                var deviceList = AlsaDeviceEnumerator.GetPlaybackDevices();
+                int deviceIndex = 0;
+                foreach (AlsaDeviceInfo device in deviceList)
+                {
+                    if (device.Name == deviceID)
+                    {
+                        AlsaDevice = deviceList[deviceIndex];
+                        break;
+                    }
+                    deviceIndex++;
+                }
+            }
+            else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            {
+                throw new NotSupportedException("NAudio does not support macOS's CoreAudio backend, currently.");
+            }
+            else
             {
                 throw new NotSupportedException("NitroStudio2X does not have any support for non-WASAPI or ALSA drivers");
             }
